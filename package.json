@@ -42,7 +42,7 @@
     "lint": "eslint src/",
     "typecheck": "tsc --noEmit",
     "prepublishOnly": "npm run build:prod",
-    "generate:licenses": "license-checker --out THIRD_PARTY_LICENSES.txt"
+    "generate:licenses": "node scripts/generate-licenses.mjs"
   },
   "devDependencies": {
     "@eslint/js": "^9.39.4",
