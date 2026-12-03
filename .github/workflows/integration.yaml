@@ -1,0 +1,75 @@
+# Dispatches an external integration suite and reports its result as this
+# workflow's check. Never checks out or executes PR code.
+#
+# Requires repository secrets PTD_CI_TOKEN and PTD_CI_TARGET_REPO.
+
+name: CLI Integration
+
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened, labeled]
+    paths:
+      - "src/**"
+      - "package.json"
+      - "npm-shrinkwrap.json"
+      - "tsconfig.json"
+      - "tsup.config.ts"
+      - "jest*.ts"
+  push:
+    branches: [main]
+    paths:
+      - "src/**"
+      - "package.json"
+      - "npm-shrinkwrap.json"
+      - "tsconfig.json"
+      - "tsup.config.ts"
+      - "jest*.ts"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  integration:
+    name: Integration suite
+    if: >-
+      github.event_name != 'pull_request_target' ||
+      github.event.pull_request.head.repo.full_name == github.repository ||
+      contains(github.event.pull_request.labels.*.name, 'safe-to-test')
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+
+    steps:
+      - name: Dispatch private integration workflow
+        id: dispatch
+        uses: benc-uk/workflow-dispatch@d004979be141727c7a17c28f603e2facc40d0855 # v1.3.3
+        with:
+          workflow: pushtodisplay-cli-integration-test.yaml
+          repo: ${{ secrets.PTD_CI_TARGET_REPO }}
+          ref: main
+          token: ${{ secrets.PTD_CI_TOKEN }}
+          inputs: |
+            {
+              "sha": "${{ github.event.pull_request.head.sha || github.sha }}",
+              "pr": "${{ github.event.pull_request.number || '' }}",
+              "head_repo": "${{ github.event.pull_request.head.repo.full_name || 'pushtodisplay/cli' }}"
+            }
+          wait-for-completion: true
+          wait-timeout-seconds: 4200
+          wait-interval-seconds: 20
+          sync-status: true
+
+      # Require an explicit `success`; the dispatch action treats a timed-out
+      # or still-running run as success.
+      - name: Verify integration run conclusion
+        env:
+          GH_TOKEN: ${{ secrets.PTD_CI_TOKEN }}
+          TARGET_REPO: ${{ secrets.PTD_CI_TARGET_REPO }}
+          RUN_ID: ${{ steps.dispatch.outputs.runId }}
+        run: |
+          conclusion=$(gh api "repos/${TARGET_REPO}/actions/runs/${RUN_ID}" --jq '.conclusion')
+          echo "Integration conclusion: ${conclusion}"
+          if [ "${conclusion}" != "success" ]; then
+            echo "::error::Private integration run did not succeed (conclusion: ${conclusion})"
+            exit 1
+          fi
